@@ -115,7 +115,7 @@ final class SnipEditor: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
     private var undoButton: NSButton!
     private var redoButton: NSButton!
-    private let initialSize: CGSize
+    private var initialSize: CGSize
     private let toolbar = SnipEditorBackground()
     private var previousColorLevel: NSWindow.Level?
     init(image: CGImage, capture: SnipCapture? = nil) {
@@ -143,7 +143,9 @@ final class SnipEditor: NSWindowController, NSWindowDelegate {
         redoButton = button(L("重做"), #selector(redoMark), "Z"); redoButton.keyEquivalentModifierMask = [.command, .shift]
         let first = NSStackView(views: [tools, color, undoButton, redoButton]); first.spacing = 8
         let cancel = button(L("取消"), #selector(cancelEditing), "\u{1b}"); cancel.keyEquivalentModifierMask = []
-        let second = NSStackView(views: [button(L("复制"), #selector(copyImage), "c"), button(L("保存 PNG…"), #selector(saveImage), "s"), button(L("贴到屏幕"), #selector(pinImage), "t"), cancel]); second.spacing = 8
+        let orientation = snipOrientationButtons(target: self, action: #selector(orientAction(_:)))
+        for (button, control) in zip(orientation, snipOrientationControls) { button.keyEquivalent = control.key; button.keyEquivalentModifierMask = .command }
+        let second = NSStackView(views: orientation + [button(L("复制"), #selector(copyImage), "c"), button(L("保存 PNG…"), #selector(saveImage), "s"), button(L("贴到屏幕"), #selector(pinImage), "t"), cancel]); second.spacing = 8
         for view in [first, second] { view.translatesAutoresizingMaskIntoConstraints = false; toolbar.addSubview(view) }
         NSLayoutConstraint.activate([
             first.topAnchor.constraint(equalTo: toolbar.topAnchor, constant: 10), first.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 10),
@@ -202,6 +204,17 @@ final class SnipEditor: NSWindowController, NSWindowDelegate {
     @objc private func changeTool(_ sender: NSSegmentedControl) { canvas.tool = SnipTool.allCases[sender.selectedSegment]; canvas.needsDisplay = true }
     @objc func undoMark() { canvas.document.undo(); canvas.needsDisplay = true; updateUndo() }
     @objc func redoMark() { canvas.document.redo(); canvas.needsDisplay = true; updateUndo() }
+    @objc private func orientAction(_ sender: Any?) { snipOrientation(from: sender).map(orient) }
+    func orient(_ orientation: SnipOrientation) {
+        canvas.cancelDraft()
+        guard canvas.document.orient(orientation) else { snipError(L("图像处理失败，请关闭部分贴图后重试。")); return }
+        if orientation.swapsAxes, let bounds = window?.contentView?.bounds {
+            initialSize = orientation.size(initialSize)
+            let old = canvas.frame, size = snipOrientedDisplaySize(old.size, orientation, fitting: bounds.size)
+            changeDisplayFrame(CGRect(x: old.midX - size.width / 2, y: old.midY - size.height / 2, width: size.width, height: size.height))
+        }
+        canvas.needsDisplay = true; updateUndo()
+    }
     private func rendered() -> CGImage? {
         let image = canvas.document.rendered()
         if image == nil { snipError(L("图像处理失败，请关闭部分贴图后重试。")) }

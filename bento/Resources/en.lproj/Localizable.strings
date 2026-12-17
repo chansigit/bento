@@ -61,6 +61,10 @@
 "复制" = "Copy";
 "保存 PNG…" = "Save PNG…";
 "关闭贴图" = "Close Sticker";
+"向左旋转" = "Rotate Left";
+"向右旋转" = "Rotate Right";
+"水平镜像" = "Mirror Horizontally";
+"垂直镜像" = "Mirror Vertically";
 "收起 ﹀" = "Collapse ﹀";
 "添加文字" = "Add Text";
 "添加" = "Add";

@@ -61,6 +61,10 @@
 "复制" = "Kopiera";
 "保存 PNG…" = "Spara PNG…";
 "关闭贴图" = "Stäng bilden";
+"向左旋转" = "Rotera åt vänster";
+"向右旋转" = "Rotera åt höger";
+"水平镜像" = "Spegelvänd horisontellt";
+"垂直镜像" = "Spegelvänd vertikalt";
 "收起 ﹀" = "Fäll ihop ﹀";
 "添加文字" = "Lägg till text";
 "添加" = "Lägg till";

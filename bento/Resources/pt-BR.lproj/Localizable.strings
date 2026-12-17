@@ -61,6 +61,10 @@
 "复制" = "Copiar";
 "保存 PNG…" = "Salvar PNG…";
 "关闭贴图" = "Fechar imagem";
+"向左旋转" = "Girar para a esquerda";
+"向右旋转" = "Girar para a direita";
+"水平镜像" = "Espelhar horizontalmente";
+"垂直镜像" = "Espelhar verticalmente";
 "收起 ﹀" = "Recolher ﹀";
 "添加文字" = "Adicionar texto";
 "添加" = "Adicionar";

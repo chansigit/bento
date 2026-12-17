@@ -61,6 +61,10 @@
 "复制" = "Kopioi";
 "保存 PNG…" = "Tallenna PNG…";
 "关闭贴图" = "Sulje kuva";
+"向左旋转" = "Kierrä vasemmalle";
+"向右旋转" = "Kierrä oikealle";
+"水平镜像" = "Peilaa vaakasuunnassa";
+"垂直镜像" = "Peilaa pystysuunnassa";
 "收起 ﹀" = "Tiivistä ﹀";
 "添加文字" = "Lisää teksti";
 "添加" = "Lisää";

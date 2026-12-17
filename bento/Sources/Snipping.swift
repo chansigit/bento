@@ -38,6 +38,8 @@ final class SnipPinView: SnipCanvas {
         if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers?.lowercased() == "z" { if event.modifierFlags.contains(.shift) { owner?.redoMark() } else { owner?.undoMark() }; return }
         if event.keyCode == 53 || (event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "w") { owner?.close(); return }
         if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "s" { owner?.saveImage(); return }
+        if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "l" { owner?.orient(.rotateLeft); return }
+        if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "r" { owner?.orient(.rotateRight); return }
         if event.characters == "+" || event.characters == "=" { owner?.zoom(1.1); return }
         if event.characters == "-" { owner?.zoom(1 / 1.1); return }
         super.keyDown(with: event)
@@ -56,7 +58,7 @@ final class SnipPin: NSWindowController, NSWindowDelegate {
     private var redoButton: NSButton!
     private(set) var colorPicker: SnipColorPicker!
     var onClose: (() -> Void)?
-    private let baseSize: CGSize
+    private var baseSize: CGSize
     init(image: CGImage, screen: NSScreen, frame originalFrame: CGRect? = nil) {
         let frame = screen.visibleFrame
         let scale = min(1 / screen.backingScaleFactor, min(frame.width * 0.7 / CGFloat(image.width), frame.height * 0.7 / CGFloat(image.height)))
@@ -121,7 +123,7 @@ final class SnipPin: NSWindowController, NSWindowDelegate {
         undoButton = NSButton(title: L("撤销"), target: self, action: #selector(undoMark)); undoButton.bezelStyle = .rounded
         redoButton = NSButton(title: L("重做"), target: self, action: #selector(redoMark)); redoButton.bezelStyle = .rounded
         snipIconButton(undoButton, symbol: "arrow.uturn.backward"); snipIconButton(redoButton, symbol: "arrow.uturn.forward")
-        toolRow = NSStackView(views: [tools, undoButton, redoButton]); toolRow.spacing = 7
+        toolRow = NSStackView(views: [tools, undoButton, redoButton] + snipOrientationButtons(target: self, action: #selector(orientAction(_:)))); toolRow.spacing = 7
         let copy = NSButton(title: L("复制"), target: self, action: #selector(copyImage)); copy.bezelStyle = .rounded
         let save = NSButton(title: L("保存 PNG…"), target: self, action: #selector(saveImage)); save.bezelStyle = .rounded
         let close = NSButton(title: L("关闭贴图"), target: self, action: #selector(dismiss)); close.bezelStyle = .rounded
@@ -153,6 +155,19 @@ final class SnipPin: NSWindowController, NSWindowDelegate {
     private func updateUndo() { undoButton?.isEnabled = !canvas.document.marks.isEmpty; redoButton?.isEnabled = !canvas.document.redoMarks.isEmpty }
     @objc func undoMark() { canvas.document.undo(); canvas.needsDisplay = true; updateUndo() }
     @objc func redoMark() { canvas.document.redo(); canvas.needsDisplay = true; updateUndo() }
+    @objc private func orientAction(_ sender: Any?) { snipOrientation(from: sender).map(orient) }
+    func orient(_ orientation: SnipOrientation) {
+        canvas.cancelDraft()
+        guard canvas.document.orient(orientation) else { snipError(L("图像处理失败，请关闭部分贴图后重试。")); return }
+        if orientation.swapsAxes, let window = window {
+            baseSize = orientation.size(baseSize)
+            let frame = window.frame, bounds = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? orientation.size(frame.size)
+            let size = snipOrientedDisplaySize(frame.size, orientation, fitting: bounds)
+            window.setFrame(CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height), display: true)
+            positionControls()
+        }
+        canvas.needsDisplay = true; updateUndo()
+    }
     private func textPrompt() -> String? {
         let alert = NSAlert(); alert.messageText = L("添加文字"); alert.window.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
         let field = NSTextField(frame: CGRect(x: 0, y: 0, width: 300, height: 26)); alert.accessoryView = field
@@ -189,6 +204,8 @@ final class SnipPin: NSWindowController, NSWindowDelegate {
         for (title, action) in [(editing ? L("收起编辑菜单") : L("展开编辑菜单"), #selector(toggleEditing)), (L("复制图像"), #selector(copyImage)), (L("保存 PNG…"), #selector(saveImage)), (L("恢复大小与不透明度"), #selector(reset)), (L("关闭贴图"), #selector(dismiss))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
         }
+        menu.addItem(.separator())
+        snipOrientationMenuItems(target: self, action: #selector(orientAction(_:))).forEach(menu.addItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: L("滚轮缩放 · ⌘滚轮调透明度"), action: nil, keyEquivalent: ""))
         return menu

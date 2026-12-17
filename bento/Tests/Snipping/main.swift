@@ -337,6 +337,62 @@ if let screen = NSScreen.main {
 }
 print("\(checks) total snipping checks passed, including live language changes and toolbar bounds")
 
+// The gray block sits at the bottom-left of `source`; rgba() rows count from the top.
+func isGray(_ pixel: [Int]) -> Bool { pixel.prefix(3).allSatisfy { abs($0 - 128) <= 1 } }
+let sourcePNG = snipPNG(SnipDocument(image: source).rendered()!)
+for (orientation, corner) in [(SnipOrientation.rotateRight, (5, 5)), (.rotateLeft, (195, 315)), (.flipHorizontal, (315, 195)), (.flipVertical, (5, 5))] {
+    var turned = SnipDocument(image: source)
+    check(turned.orient(orientation), "orientation succeeds: \(orientation)")
+    let size = orientation.swapsAxes ? (200, 320) : (320, 200)
+    let image = turned.rendered()!
+    check(image.width == size.0 && image.height == size.1, "orientation sets pixel size: \(orientation)")
+    check(isGray(rgba(image, x: corner.0, y: corner.1)) && !isGray(rgba(image, x: 5, y: size.1 - 5)), "orientation moves pixels: \(orientation)")
+}
+var roundTrip = SnipDocument(image: source)
+for _ in 0..<4 { roundTrip.orient(.rotateRight) }
+check(snipPNG(roundTrip.rendered()!) == sourcePNG, "four right turns restore the original pixels")
+roundTrip.orient(.rotateLeft); roundTrip.orient(.rotateRight); roundTrip.orient(.flipHorizontal); roundTrip.orient(.flipHorizontal); roundTrip.orient(.flipVertical); roundTrip.orient(.flipVertical)
+check(snipPNG(roundTrip.rendered()!) == sourcePNG, "inverse turns and double mirrors restore the original pixels")
+for orientation in SnipOrientation.allCases {
+    var marked = SnipDocument(image: source)
+    marked.append(SnipMark(tool: .redact, points: [CGPoint(x: 40, y: 30), CGPoint(x: 90, y: 70)], color: .red, width: 3))
+    marked.append(SnipMark(tool: .redact, points: [CGPoint(x: 200, y: 120), CGPoint(x: 230, y: 180)], color: .red, width: 3))
+    marked.undo()
+    let expected = orientation.apply(marked.rendered()!)!
+    marked.orient(orientation)
+    check(snipPNG(marked.rendered()!) == snipPNG(expected), "annotations turn with the screenshot: \(orientation)")
+    var reference = SnipDocument(image: source)
+    reference.append(SnipMark(tool: .redact, points: [CGPoint(x: 40, y: 30), CGPoint(x: 90, y: 70)], color: .red, width: 3))
+    reference.append(SnipMark(tool: .redact, points: [CGPoint(x: 200, y: 120), CGPoint(x: 230, y: 180)], color: .red, width: 3))
+    marked.redo()
+    check(snipPNG(marked.rendered()!) == snipPNG(orientation.apply(reference.rendered()!)!), "redo history turns with the screenshot: \(orientation)")
+}
+var labelled = SnipDocument(image: source)
+let label = SnipMark(tool: .text, points: [CGPoint(x: 30, y: 40)], color: .red, width: 3, text: "Bento")
+labelled.append(label)
+labelled.orient(.flipHorizontal)
+let labelSize = snipTextSize(label), labelOrigin = labelled.marks[0].points[0]
+check(abs(labelOrigin.x - (320 - 30 - labelSize.width)) < 0.01 && abs(labelOrigin.y - 40) < 0.01, "mirrored text moves with its content but stays readable")
+if let screen = NSScreen.main {
+    let turningPin = SnipPin(image: source, screen: screen)
+    let before = turningPin.window!.frame
+    turningPin.orient(.rotateRight)
+    let after = turningPin.window!.frame
+    check(abs(after.width - before.height) < 1 && abs(after.height - before.width) < 1 && abs(after.midX - before.midX) < 1 && abs(after.midY - before.midY) < 1, "rotating a sticker swaps its size about its center")
+    check(turningPin.renderedImage()!.width == 200 && turningPin.renderedImage()!.height == 320, "rotated sticker exports turned pixels")
+    turningPin.orient(.flipVertical)
+    check(turningPin.window!.frame == after, "mirroring a sticker keeps its frame")
+    check(turningPin.contextMenu().items.filter { $0.action == NSSelectorFromString("orientAction:") }.count == 4, "sticker menu offers rotate and mirror")
+    turningPin.close()
+    let turningEditor = SnipEditor(image: source)
+    let editorBefore = turningEditor.canvas.frame
+    turningEditor.orient(.rotateLeft)
+    check(abs(turningEditor.canvas.frame.width - editorBefore.height) < 1 && abs(turningEditor.canvas.frame.height - editorBefore.width) < 1, "rotating in the editor swaps the canvas size")
+    check(turningEditor.canvas.document.size == CGSize(width: 200, height: 320), "editor document turns")
+    turningEditor.close()
+}
+print("\(checks) total snipping checks passed, including rotate and mirror")
+
 
 let asyncBoard = NSPasteboard.withUniqueName()
 let writer = SnipClipboardWriter(pasteboard: asyncBoard)

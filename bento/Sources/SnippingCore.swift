@@ -12,14 +12,66 @@ struct SnipMark {
     var text = ""
     var mosaic: CGImage?
 }
+/// Quarter-turn rotations and mirrors; the screenshot and every annotation move together.
+enum SnipOrientation: CaseIterable {
+    case rotateLeft, rotateRight, flipHorizontal, flipVertical
+    var swapsAxes: Bool { self == .rotateLeft || self == .rotateRight }
+    func size(_ size: CGSize) -> CGSize { swapsAxes ? CGSize(width: size.height, height: size.width) : size }
+    /// Maps bottom-left-origin coordinates in an image of `size` to the reoriented image.
+    func transform(_ size: CGSize) -> CGAffineTransform {
+        switch self {
+        case .rotateLeft: return CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: size.height, ty: 0)
+        case .rotateRight: return CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: size.width)
+        case .flipHorizontal: return CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: size.width, ty: 0)
+        case .flipVertical: return CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: size.height)
+        }
+    }
+    func apply(_ image: CGImage) -> CGImage? {
+        let old = CGSize(width: image.width, height: image.height), new = size(old)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: nil, width: Int(new.width), height: Int(new.height), bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.concatenate(transform(old))
+        ctx.draw(image, in: CGRect(origin: .zero, size: old))
+        return ctx.makeImage()
+    }
+    func apply(_ mark: SnipMark, in size: CGSize) -> SnipMark? {
+        var result = mark
+        let t = transform(size)
+        if mark.tool == .text, let anchor = mark.points.first {
+            // Keep text upright and readable, centred on the same content.
+            let box = CGRect(origin: anchor, size: snipTextSize(mark)).applying(t), text = snipTextSize(mark)
+            result.points = [CGPoint(x: box.midX - text.width / 2, y: box.midY - text.height / 2)]
+            return result
+        }
+        result.points = mark.points.map { $0.applying(t) }
+        if let patch = mark.mosaic {
+            guard let turned = apply(patch) else { return nil }
+            result.mosaic = turned
+        }
+        return result
+    }
+}
+func snipTextFont(_ mark: SnipMark) -> NSFont { NSFont.systemFont(ofSize: mark.width * 7, weight: .semibold) }
+func snipTextSize(_ mark: SnipMark) -> CGSize { (mark.text as NSString).size(withAttributes: [.font: snipTextFont(mark)]) }
 struct SnipDocument {
-    let image: CGImage
+    private(set) var image: CGImage
     var marks: [SnipMark] = []
     var redoMarks: [SnipMark] = []
+    init(image: CGImage) { self.image = image }
     var size: CGSize { CGSize(width: image.width, height: image.height) }
     mutating func append(_ mark: SnipMark) { marks.append(mark); redoMarks.removeAll() }
     mutating func undo() { if let mark = marks.popLast() { redoMarks.append(mark) } }
     mutating func redo() { if let mark = redoMarks.popLast() { marks.append(mark) } }
+    /// Reorients the image and all marks, including redo history. Leaves the document unchanged on failure.
+    @discardableResult mutating func orient(_ orientation: SnipOrientation) -> Bool {
+        guard let turned = orientation.apply(image) else { return false }
+        let marks = self.marks.compactMap { orientation.apply($0, in: size) }
+        let redoMarks = self.redoMarks.compactMap { orientation.apply($0, in: size) }
+        guard marks.count == self.marks.count, redoMarks.count == self.redoMarks.count else { return false }
+        image = turned; self.marks = marks; self.redoMarks = redoMarks
+        return true
+    }
     func rendered() -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
@@ -43,7 +95,7 @@ func drawSnipMark(_ mark: SnipMark) {
     switch mark.tool {
     case .selection: return
     case .text:
-        (mark.text as NSString).draw(at: first, withAttributes: [.font: NSFont.systemFont(ofSize: mark.width * 7, weight: .semibold), .foregroundColor: mark.color])
+        (mark.text as NSString).draw(at: first, withAttributes: [.font: snipTextFont(mark), .foregroundColor: mark.color])
         return
     case .mosaic:
         if let image = mark.mosaic { NSImage(cgImage: image, size: rect.integral.size).draw(in: rect.integral) }
@@ -197,4 +249,37 @@ func snipIconButton(_ button: NSButton, symbol: String) {
         button.image = image; button.imagePosition = .imageOnly
         button.widthAnchor.constraint(equalToConstant: 32).isActive = true
     }
+}
+/// Title key, SF Symbol and ⌘ shortcut (empty for none) for each orientation, in `SnipOrientation.allCases` order.
+let snipOrientationControls: [(title: String, symbol: String, key: String)] = [
+    ("向左旋转", "rotate.left", "l"), ("向右旋转", "rotate.right", "r"),
+    ("水平镜像", "arrow.left.and.right.righttriangle.left.righttriangle.right", ""),
+    ("垂直镜像", "arrow.up.and.down.righttriangle.up.righttriangle.down", "")
+]
+/// Icon buttons whose `tag` indexes `SnipOrientation.allCases`.
+func snipOrientationButtons(target: AnyObject, action: Selector) -> [NSButton] {
+    snipOrientationControls.enumerated().map { index, control in
+        let button = NSButton(title: L(control.title), target: target, action: action); button.bezelStyle = .rounded
+        button.tag = index; snipIconButton(button, symbol: control.symbol)
+        return button
+    }
+}
+/// Menu items whose `tag` indexes `SnipOrientation.allCases`.
+func snipOrientationMenuItems(target: AnyObject, action: Selector) -> [NSMenuItem] {
+    snipOrientationControls.enumerated().map { index, control in
+        let item = NSMenuItem(title: L(control.title), action: action, keyEquivalent: control.key)
+        item.target = target; item.tag = index
+        item.image = NSImage(systemSymbolName: control.symbol, accessibilityDescription: L(control.title))
+        return item
+    }
+}
+func snipOrientation(from sender: Any?) -> SnipOrientation? {
+    let tag = (sender as? NSMenuItem)?.tag ?? (sender as? NSControl)?.tag
+    return tag.flatMap { SnipOrientation.allCases.indices.contains($0) ? SnipOrientation.allCases[$0] : nil }
+}
+/// The display size after reorienting, scaled down if needed so it still fits within `bounds`.
+func snipOrientedDisplaySize(_ size: CGSize, _ orientation: SnipOrientation, fitting bounds: CGSize) -> CGSize {
+    let turned = orientation.size(size)
+    let fit = min(1, bounds.width / turned.width, bounds.height / turned.height)
+    return CGSize(width: turned.width * fit, height: turned.height * fit)
 }
