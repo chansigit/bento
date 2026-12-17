@@ -1,5 +1,6 @@
 import Cocoa
 import ApplicationServices
+import ScreenCaptureKit
 
 func switcherAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
@@ -94,7 +95,7 @@ func focusSwitcherWindow(_ entry: SwitcherWindowEntry) {
             NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
                 if error != nil { DispatchQueue.main.async { if request == switcherFocusRequest { NSSound.beep() } } }
             }
-        } else { entry.app.activate(options: [.activateIgnoringOtherApps]) }
+        } else { entry.app.activate() }
         return
     }
     let axApp = AXUIElementCreateApplication(entry.app.processIdentifier)
@@ -109,7 +110,7 @@ func focusSwitcherWindow(_ entry: SwitcherWindowEntry) {
         return AXUIElementPerformAction(element, kAXRaiseAction as CFString)
     }
     func activateApp() {
-        entry.app.activate(options: [.activateIgnoringOtherApps])
+        entry.app.activate()
         AXUIElementSetAttributeValue(axApp, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     }
     _ = raiseWindow()
@@ -130,9 +131,27 @@ func focusSwitcherWindow(_ entry: SwitcherWindowEntry) {
     }
 }
 
+/// Blocks the calling (worker) queue; ScreenCaptureKit replies on its own queues.
 func captureSwitcherThumbnail(_ id: CGWindowID) -> CGImage? {
-    let cg = CGWindowListCreateImage(.null, .optionIncludingWindow, id, [.boundsIgnoreFraming, .bestResolution])
-    return cg.flatMap(makeSwitcherThumbnail)
+    let done = DispatchSemaphore(value: 0), lock = NSLock()
+    var captured: CGImage?
+    SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: false) { content, _ in
+        guard let window = content?.windows.first(where: { $0.windowID == id }) else { done.signal(); return }
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let config = SCStreamConfiguration()
+        let scale = CGFloat(filter.pointPixelScale)
+        config.width = max(1, Int((filter.contentRect.width * scale).rounded()))
+        config.height = max(1, Int((filter.contentRect.height * scale).rounded()))
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) { image, _ in
+            lock.lock(); captured = image; lock.unlock()
+            done.signal()
+        }
+    }
+    guard done.wait(timeout: .now() + 1) == .success else { return nil }
+    lock.lock(); defer { lock.unlock() }
+    return captured.flatMap(makeSwitcherThumbnail)
 }
 
 func makeSwitcherThumbnail(_ source: CGImage) -> CGImage? {

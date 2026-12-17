@@ -374,11 +374,17 @@ check(cancelledSelection.panels.isEmpty && !presentedAfterCancel, "closing selec
 print("\(checks) total snipping checks passed, including background encoding and cancellation")
 
 let stableSelection = SnipSelection()
-var selectionPresented = false
-stableSelection.show { success in selectionPresented = success }
+var selectionResult: Bool?
+stableSelection.show { success in selectionResult = success }
 let presentationDeadline = Date().addingTimeInterval(3)
-while !selectionPresented && Date() < presentationDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
-check(selectionPresented && !stableSelection.panels.isEmpty, "selection presents after background capture")
+while selectionResult == nil && Date() < presentationDeadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+// ScreenCaptureKit returns nothing without Screen Recording permission; the app checks it before capturing.
+if CGPreflightScreenCaptureAccess() {
+    check(selectionResult == true && !stableSelection.panels.isEmpty, "selection presents after background capture")
+} else {
+    check(selectionResult == false && stableSelection.panels.isEmpty, "selection reports failure without screen recording permission")
+    print("Screen Recording not granted: skipped live selection presentation checks")
+}
 for panel in stableSelection.panels {
     check(panel.animationBehavior == .none, "screen snapshot never uses the system scaling animation")
     check(panel.frame == (panel.contentView as! SnipSelectionView).screenFrame && panel.contentView!.bounds.size == panel.frame.size, "selection overlays exact display bounds")

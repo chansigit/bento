@@ -162,7 +162,7 @@ final class BrightnessController {
         var result: [CFTypeRef] = []
         var iterator = io_iterator_t()
         let match = IOServiceMatching("DCPAVServiceProxy")
-        guard IOServiceGetMatchingServices(kIOMasterPortDefault, match, &iterator) == KERN_SUCCESS else {
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, match, &iterator) == KERN_SUCCESS else {
             return []
         }
         var service = IOIteratorNext(iterator)

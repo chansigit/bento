@@ -1,6 +1,7 @@
 import Cocoa
 import CoreImage
 import CryptoKit
+import UniformTypeIdentifiers
 import Darwin
 
 private struct FolderIconBackup: Codable {
@@ -39,7 +40,7 @@ final class FolderColorController: NSObject {
     }
     func icon(colorIndex: Int) throws -> NSImage {
         guard Self.palette.indices.contains(colorIndex) else { throw failure(L("无效的颜色。")) }
-        let folder = NSWorkspace.shared.icon(forFileType: "public.folder").copy() as! NSImage
+        let folder = NSWorkspace.shared.icon(for: .folder).copy() as! NSImage
         folder.size = NSSize(width: 512, height: 512)
         var rect = NSRect(x: 0, y: 0, width: 512, height: 512)
         guard let source = folder.cgImage(forProposedRect: &rect, context: nil, hints: nil),

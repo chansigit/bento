@@ -105,11 +105,11 @@ struct WindowSwitcherSettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: palette.radius).stroke(Color(palette.border), lineWidth: 1))
             }
         }.padding(24).frame(width: 760, height: 555).background(Color(palette.surface))
-            .onChange(of: language) { _ in
+            .onChange(of: language) {
                 NotificationCenter.default.post(name: BentoLanguage.changed, object: nil)
                 owner.checkPermissions()
             }
-            .onChange(of: skinID) { _ in NotificationCenter.default.post(name: .bentoSkinChanged, object: nil) }
+            .onChange(of: skinID) { NotificationCenter.default.post(name: .bentoSkinChanged, object: nil) }
             .accentColor(Color(skin(withID: skinID).accent ?? .controlAccentColor))
     }
 }

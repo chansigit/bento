@@ -1,4 +1,5 @@
 import Cocoa
+import UniformTypeIdentifiers
 
 enum SnipTool: String, CaseIterable {
     case selection = "移动", rectangle = "方框", ellipse = "圆圈", arrow = "箭头", pen = "画笔", text = "文字", redact = "遮挡", mosaic = "马赛克"
@@ -81,7 +82,7 @@ func snipError(_ message: String) {
     return pasteboard.setData(png, forType: .png)
 }
 func saveSnip(_ image: CGImage, window: NSWindow?) {
-    let panel = NSSavePanel(); panel.allowedFileTypes = ["png"]
+    let panel = NSSavePanel(); panel.allowedContentTypes = [.png]
     let format = DateFormatter(); format.dateFormat = "yyyy-MM-dd HH.mm.ss"
     panel.nameFieldStringValue = L("Bento 截图 ") + format.string(from: Date()) + ".png"
     func save(_ result: NSApplication.ModalResponse) {

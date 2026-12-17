@@ -1,5 +1,6 @@
 import AppKit
 import CoreLocation
+import MapKit
 
 let bundleID = "com.sijie.gtime"
 
@@ -23,7 +24,7 @@ final class SearchWindowController: NSWindowController, NSSearchFieldDelegate, N
     private var hintLabel: NSTextField?
     private let tableView = NSTableView()
     private var rows: [Row] = []
-    private let geocoder = CLGeocoder()
+    private var geocodeRequest: MKGeocodingRequest?
     /// Returns true if the city was added, false if it was a duplicate (already present).
     var onAdd: ((City) -> Bool)?
 
@@ -131,7 +132,7 @@ final class SearchWindowController: NSWindowController, NSSearchFieldDelegate, N
 
     // NSTextFieldDelegate
     func controlTextDidChange(_ obj: Notification) {
-        geocoder.cancelGeocode()
+        geocodeRequest?.cancel(); geocodeRequest = nil
         let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         rows = searchCities(query).map { Row.city($0) }
         if !query.isEmpty {
@@ -144,26 +145,36 @@ final class SearchWindowController: NSWindowController, NSSearchFieldDelegate, N
     }
 
     private func startOnlineSearch(_ query: String) {
-        geocoder.cancelGeocode()
+        geocodeRequest?.cancel(); geocodeRequest = nil
         rows = rows.filter { if case .city = $0 { return true } else { return false } }
         rows.append(.status(L("正在在线搜索 \u{201C}%@\u{201D}…", String(describing: query))))
         tableView.reloadData()
-        geocoder.geocodeAddressString(query, in: nil, preferredLocale: BentoLanguage.locale) { [weak self] placemarks, error in
-            guard let self = self else { return }
+        guard let request = MKGeocodingRequest(addressString: query) else {
+            rows.append(.status(L("未找到 \u{201C}%@\u{201D}", String(describing: query))))
+            tableView.reloadData()
+            return
+        }
+        request.preferredLocale = BentoLanguage.locale
+        geocodeRequest = request
+        request.getMapItems { [weak self] items, error in
+            guard let self = self, self.geocodeRequest === request, !request.isCancelled else { return }
+            self.geocodeRequest = nil
             // Stale response: the query has changed since this request started.
             let current = self.searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             guard current == query else { return }
 
             self.rows = self.rows.filter { if case .city = $0 { return true } else { return false } }
             var found: [City] = []
-            for p in placemarks ?? [] {
-                guard let tz = p.timeZone else { continue }
-                let name = p.name ?? p.locality ?? query
+            for item in items ?? [] {
+                guard let tz = item.timeZone else { continue }
+                let address = item.addressRepresentations
+                let name = item.name ?? address?.cityName ?? query
                 let dup = found.contains { $0.en == name && $0.tzID == tz.identifier }
                 if dup { continue }
+                let country = address?.regionName ?? ""
                 found.append(City(en: name, zh: name,
-                                  countryEn: p.country ?? "", countryZh: p.country ?? "",
-                                  flag: flagEmoji(countryCode: p.isoCountryCode),
+                                  countryEn: country, countryZh: country,
+                                  flag: flagEmoji(countryCode: address?.region?.identifier),
                                   tzID: tz.identifier))
             }
             if found.isEmpty {

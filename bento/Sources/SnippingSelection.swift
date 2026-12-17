@@ -1,5 +1,28 @@
 import Cocoa
 import QuartzCore
+import ScreenCaptureKit
+
+/// Captures each (display, backing scale) at native pixel size, without the cursor, like the
+/// removed CGDisplayCreateImage. The completion runs on a background queue; failed displays are nil.
+func snipCaptureDisplays(_ targets: [(CGDirectDisplayID, CGFloat)], completion: @escaping ([CGImage?]) -> Void) {
+    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, _ in
+        let group = DispatchGroup(), lock = NSLock()
+        var images = [CGImage?](repeating: nil, count: targets.count)
+        for (index, target) in targets.enumerated() {
+            guard let display = content?.displays.first(where: { $0.displayID == target.0 }) else { continue }
+            let config = SCStreamConfiguration()
+            config.width = Int((CGFloat(display.width) * target.1).rounded())
+            config.height = Int((CGFloat(display.height) * target.1).rounded())
+            config.showsCursor = false
+            group.enter()
+            SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: display, excludingWindows: []), configuration: config) { image, _ in
+                lock.lock(); images[index] = image; lock.unlock()
+                group.leave()
+            }
+        }
+        group.notify(queue: .global(qos: .userInitiated)) { completion(images) }
+    }
+}
 
 func snipPixelRect(_ selection: CGRect, viewSize: CGSize, imageSize: CGSize) -> CGRect {
     guard viewSize.width > 0, viewSize.height > 0 else { return .zero }
@@ -105,14 +128,8 @@ final class SnipSelection {
             guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
             return (screen, CGDirectDisplayID(number.uint32Value))
         }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            // Finish every snapshot before presenting overlays; never capture our own dimming.
-            let lock = NSLock()
-            var images = [CGImage?](repeating: nil, count: displays.count)
-            DispatchQueue.concurrentPerform(iterations: displays.count) { index in
-                let image = CGDisplayCreateImage(displays[index].1)
-                lock.lock(); images[index] = image; lock.unlock()
-            }
+        // Finish every snapshot before presenting overlays; never capture our own dimming.
+        snipCaptureDisplays(displays.map { ($0.1, $0.0.backingScaleFactor) }) { [weak self] images in
             let snapshots = displays.enumerated().compactMap { index, display in images[index].map { (display.0, $0) } }
             let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
             let windows = info.compactMap { entry -> CGRect? in
